@@ -13,6 +13,7 @@ jobs:
           unzip -o yalda_android.zip
           cp -r yalda_android/. .
           echo "android.accept_sdk_license = True" >> buildozer.spec
+          echo "android.skip_update = True" >> buildozer.spec
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"
@@ -26,10 +27,16 @@ jobs:
           sudo apt-get install -y git zip unzip autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev
       - name: Install buildozer
         run: pip install --upgrade buildozer cython==0.29.36 virtualenv
-      - name: Show java
+      - name: First pass (downloads the Android SDK and NDK, may fail)
+        run: buildozer -v android debug || true
+      - name: Install stable SDK packages
         run: |
-          java -version
-          echo "JAVA_HOME=$JAVA_HOME"
+          SDK="$HOME/.buildozer/android/platform/android-sdk"
+          SDKM=$(find /usr/local/lib/android -name sdkmanager -type f | head -1)
+          yes | "$SDKM" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDKM" --sdk_root="$SDK" "platform-tools" "build-tools;33.0.2" "platforms;android-33"
+          ls "$SDK/build-tools"
+          ls "$SDK/build-tools/33.0.2" | grep -i aidl
       - name: Build APK
         run: |
           set +e
@@ -39,6 +46,8 @@ jobs:
             CLEAN=$(sed 's/\x1b\[[0-9;]*m//g' build.log)
             BEFORE=$(echo "$CLEAN" | grep -n -m1 -B30 "Command failed" | cut -c1-260 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
             echo "::error title=BEFORE_FAILURE::${BEFORE}"
+            LAST=$(echo "$CLEAN" | grep -v "^#" | tail -n 30 | cut -c1-260 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=LAST_LINES::${LAST}"
           fi
           exit $CODE
       - name: Upload APK
