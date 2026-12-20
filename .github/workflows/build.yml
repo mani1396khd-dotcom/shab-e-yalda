@@ -12,7 +12,7 @@ jobs:
         run: |
           unzip -o yalda_android.zip
           cp -r yalda_android/. .
-          sed -i 's/^android.api = 33/android.api = 33\nandroid.accept_sdk_license = True/' buildozer.spec
+          echo "android.accept_sdk_license = True" >> buildozer.spec
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"
@@ -22,6 +22,15 @@ jobs:
           sudo apt-get install -y git zip unzip openjdk-17-jdk autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev
       - name: Install buildozer
         run: pip install --upgrade buildozer cython==0.29.36 virtualenv
+      - name: First pass (downloads the Android SDK, may fail on aidl)
+        run: buildozer -v android debug || true
+      - name: Install build-tools that contain aidl
+        run: |
+          SDKM=$(find ~/.buildozer -name sdkmanager -type f | head -1)
+          echo "sdkmanager: $SDKM"
+          yes | $SDKM --licenses || true
+          $SDKM "build-tools;33.0.2" "platforms;android-33"
+          find ~/.buildozer -name aidl -type f
       - name: Build APK
         run: buildozer -v android debug
       - name: Upload APK
