@@ -24,13 +24,20 @@ jobs:
         run: pip install --upgrade buildozer cython==0.29.36 virtualenv
       - name: First pass (downloads the Android SDK, may fail on aidl)
         run: buildozer -v android debug || true
-      - name: Install build-tools that contain aidl
+      - name: Fix build-tools (aidl)
         run: |
-          SDKM=$(find ~/.buildozer -name sdkmanager -type f | head -1)
+          SDK="$HOME/.buildozer/android/platform/android-sdk"
+          SDKM=$(find /usr/local/lib/android -name sdkmanager -type f | head -1)
+          echo "SDK dir: $SDK"
           echo "sdkmanager: $SDKM"
-          yes | $SDKM --licenses || true
-          $SDKM "build-tools;33.0.2" "platforms;android-33"
-          find ~/.buildozer -name aidl -type f
+          ls "$SDK" || true
+          yes | "$SDKM" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDKM" --sdk_root="$SDK" "build-tools;33.0.2" "platforms;android-33"
+          for d in "$SDK"/build-tools/*; do
+            if [ "$(basename "$d")" != "33.0.2" ]; then rm -rf "$d"; fi
+          done
+          ls "$SDK/build-tools"
+          ls "$SDK/build-tools/33.0.2" | grep -i aidl
       - name: Build APK
         run: buildozer -v android debug
       - name: Upload APK
