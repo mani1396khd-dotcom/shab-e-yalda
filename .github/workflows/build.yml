@@ -22,24 +22,38 @@ jobs:
           sudo apt-get install -y git zip unzip openjdk-17-jdk autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev
       - name: Install buildozer
         run: pip install --upgrade buildozer cython==0.29.36 virtualenv
-      - name: First pass (downloads the Android SDK, may fail on aidl)
-        run: buildozer -v android debug || true
-      - name: Fix build-tools (aidl)
+      - name: First pass (downloads the Android SDK)
+        run: |
+          set +e
+          buildozer -v android debug 2>&1 | tee first.log
+          MSG=$(sed 's/\x1b\[[0-9;]*m//g' first.log | tail -n 12 | cut -c1-250 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::warning title=FIRSTPASS::${MSG}"
+          exit 0
+      - name: Fix aidl
         run: |
           SDK="$HOME/.buildozer/android/platform/android-sdk"
           SDKM=$(find /usr/local/lib/android -name sdkmanager -type f | head -1)
-          echo "SDK dir: $SDK"
-          echo "sdkmanager: $SDKM"
-          ls "$SDK" || true
           yes | "$SDKM" --sdk_root="$SDK" --licenses > /dev/null || true
           "$SDKM" --sdk_root="$SDK" "build-tools;33.0.2" "platforms;android-33"
+          GOOD="$SDK/build-tools/33.0.2/aidl"
+          ls -la "$GOOD"
           for d in "$SDK"/build-tools/*; do
-            if [ "$(basename "$d")" != "33.0.2" ]; then rm -rf "$d"; fi
+            if [ ! -f "$d/aidl" ]; then cp "$GOOD" "$d/aidl"; fi
           done
           ls "$SDK/build-tools"
-          ls "$SDK/build-tools/33.0.2" | grep -i aidl
       - name: Build APK
-        run: buildozer -v android debug
+        run: |
+          set +e
+          buildozer -v android debug 2>&1 | tee build.log
+          CODE=${PIPESTATUS[0]}
+          if [ "$CODE" -ne 0 ]; then
+            CLEAN=$(sed 's/\x1b\[[0-9;]*m//g' build.log)
+            KEY=$(echo "$CLEAN" | grep -n -i -E "error|failed|not found|no matching|traceback" | tail -n 15 | cut -c1-260 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+            TAIL=$(echo "$CLEAN" | tail -n 25 | cut -c1-260 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=KEYLINES::${KEY}"
+            echo "::error title=TAIL::${TAIL}"
+          fi
+          exit $CODE
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
